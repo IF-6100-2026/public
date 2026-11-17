@@ -5199,8 +5199,10 @@ Arquitectura tomada de `react-training`: **servicios** (infraestructura) → **h
 </script>
 <style>
 /* ===== Dudas: notas sobre el texto seleccionado ===== */
-.dd-float{position:absolute;z-index:60;display:none;border:0;border-radius:999px;padding:.45rem .85rem;font:700 .8rem system-ui;color:#fff;background:var(--grad);box-shadow:0 8px 22px -8px var(--accent);cursor:pointer}
-.dd-float.on{display:block}
+.dd-float{position:absolute;z-index:60;display:none;gap:.4rem}
+.dd-float.on{display:flex}
+.dd-float button{border:0;border-radius:999px;padding:.45rem .85rem;font:700 .8rem system-ui;color:#fff;background:var(--grad);box-shadow:0 8px 22px -8px var(--accent);cursor:pointer;white-space:nowrap}
+.dd-float button.alt{color:var(--text);background:var(--surface);border:1px solid var(--accent);box-shadow:0 8px 22px -12px var(--accent)}
 .dd-count{display:inline-block;min-width:1.35em;padding:0 .35em;margin-left:.3em;border-radius:999px;background:var(--accent);color:#fff;font-size:.72rem;line-height:1.35em;text-align:center}
 .dd-back{position:fixed;inset:0;z-index:80;display:none;background:rgba(10,12,30,.45);align-items:center;justify-content:center;padding:16px}
 .dd-back.on{display:flex}
@@ -5233,7 +5235,10 @@ Arquitectura tomada de `react-training`: **servicios** (infraestructura) → **h
 @media print{.dd-float,.dd-back,.dd-drawer,.dd-toast{display:none!important}}
 </style>
 
-<button type="button" class="dd-float" id="dd-float" aria-label="Agregar duda sobre el texto seleccionado">➕ Agregar duda</button>
+<div class="dd-float" id="dd-float" role="toolbar" aria-label="Acciones sobre el texto seleccionado">
+  <button type="button" id="dd-float-add" aria-label="Agregar duda sobre el texto seleccionado">➕ Agregar duda</button>
+  <button type="button" class="alt" id="dd-float-prompt" aria-label="Copiar un prompt para que una IA explique el texto seleccionado" title="Copia un prompt con el contexto para pegarlo en ChatGPT, Claude o Gemini">📋 Copiar prompt</button>
+</div>
 
 <div class="dd-back" id="dd-back">
   <div class="dd-modal" role="dialog" aria-modal="true" aria-labelledby="dd-title">
@@ -5304,10 +5309,73 @@ Arquitectura tomada de `react-training`: **servicios** (infraestructura) → **h
     var isDoc = host.id === 'doc';
     return {
       text: text.slice(0, 1500),
+      full: text.slice(0, 3000),
+      before: contextAround(host, range, true),
+      after: contextAround(host, range, false),
       id: isDoc ? 'doc' : host.getAttribute('data-id'),
       title: isDoc ? 'Documento original' : host.getAttribute('data-title') || host.getAttribute('data-id'),
+      group: isDoc ? '' : host.getAttribute('data-group') || '',
       rect: range.getBoundingClientRect()
     };
+  }
+  // Texto del contenedor que precede o sigue a la selección (limitado para no saturar el chat de la IA)
+  function contextAround(host, range, before){
+    var r = document.createRange();
+    r.selectNodeContents(host);
+    if (before) r.setEnd(range.startContainer, range.startOffset);
+    else r.setStart(range.endContainer, range.endOffset);
+    var t = r.toString().replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    var max = before ? 2500 : 1800;
+    if (t.length <= max) return t;
+    return before ? '…' + t.slice(t.length - max) : t.slice(0, max) + '…';
+  }
+  function buildPrompt(s){
+    var where = [document.title, s.group, s.title].filter(Boolean).join(' › ');
+    return [
+      'Actúe como un tutor paciente de ingeniería de software. Soy estudiante de un curso universitario de Análisis y Diseño de Software (UCR) y estoy siguiendo un laboratorio práctico de React 19 + TypeScript con Vite. No entiendo bien un fragmento del material y necesito que me ayude a comprenderlo.',
+      '',
+      '## Ubicación del fragmento',
+      where,
+      '',
+      '## Fragmento que no entiendo (lo que seleccioné)',
+      '"""',
+      s.full,
+      '"""',
+      '',
+      '## Contexto: lo que aparece justo ANTES en el material',
+      '"""',
+      s.before || '(el fragmento está al inicio de la sección)',
+      '"""',
+      '',
+      '## Contexto: lo que aparece justo DESPUÉS en el material',
+      '"""',
+      s.after || '(el fragmento está al final de la sección)',
+      '"""',
+      '',
+      '## Lo que necesito',
+      '1. Explíqueme con palabras sencillas qué significa específicamente el fragmento seleccionado, y no el tema en general.',
+      '2. Dígame qué papel cumple dentro de lo que se está construyendo según el contexto de antes y después.',
+      '3. Si hay sintaxis, términos o conceptos de React, TypeScript o JavaScript que podrían ser nuevos para mí, defínalos brevemente.',
+      '4. Dé un ejemplo pequeño y distinto al del material para reforzar la idea.',
+      '5. Explique por qué se hace así y qué pasaría si se hiciera de otra forma.',
+      '6. Cierre con 2 o 3 preguntas cortas para comprobar que entendí.',
+      '',
+      'Restricciones: responda en español, use un tono claro y sin tecnicismos innecesarios, y si el contexto no alcanza para estar seguro de algo, dígalo y pregúnteme en lugar de inventar.'
+    ].join('\n');
+  }
+  function copyText(text){
+    function fallback(){
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand('copy'); } catch(e){}
+      ta.remove(); return ok;
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function(){ return true; }, function(){ return fallback(); });
+    }
+    return Promise.resolve(fallback());
   }
   function urlFor(id){ return location.href.split('#')[0] + '#' + id; }
 
@@ -5322,13 +5390,14 @@ Arquitectura tomada de `react-training`: **servicios** (infraestructura) → **h
     var s = readSelection();
     if (!s || back.classList.contains('on')) { floatBtn.classList.remove('on'); return; }
     lastSel = s;
-    var top = window.scrollY + s.rect.top - 42, left = window.scrollX + s.rect.left + s.rect.width / 2 - 70;
+    floatBtn.classList.add('on');
+    var w = floatBtn.offsetWidth;
+    var top = window.scrollY + s.rect.top - 42, left = window.scrollX + s.rect.left + s.rect.width / 2 - w / 2;
     if (top < window.scrollY + 8) top = window.scrollY + s.rect.bottom + 8;
     floatBtn.style.top = top + 'px';
-    floatBtn.style.left = Math.max(8, Math.min(left, window.scrollX + document.documentElement.clientWidth - 160)) + 'px';
-    floatBtn.classList.add('on');
+    floatBtn.style.left = Math.max(8, Math.min(left, window.scrollX + document.documentElement.clientWidth - w - 8)) + 'px';
   }
-  document.addEventListener('mouseup', function(e){ if (e.target === floatBtn) return; setTimeout(placeFloat, 10); });
+  document.addEventListener('mouseup', function(e){ if (floatBtn.contains(e.target)) return; setTimeout(placeFloat, 10); });
   document.addEventListener('keyup', function(e){ if (e.shiftKey || e.key.indexOf('Arrow') === 0) setTimeout(placeFloat, 10); });
   document.addEventListener('touchend', function(){ setTimeout(placeFloat, 400); });
 
@@ -5349,7 +5418,15 @@ Arquitectura tomada de `react-training`: **servicios** (infraestructura) → **h
   }
   // mousedown con preventDefault para no perder la selección al pulsar el botón
   floatBtn.addEventListener('mousedown', function(e){ e.preventDefault(); });
-  floatBtn.addEventListener('click', startAdd);
+  $('#dd-float-add').addEventListener('click', startAdd);
+  $('#dd-float-prompt').addEventListener('click', function(){
+    var s = readSelection() || lastSel;
+    if (!s) { toast('Primero seleccione el texto que quiere aclarar'); return; }
+    floatBtn.classList.remove('on');
+    copyText(buildPrompt(s)).then(function(ok){
+      toast(ok ? 'Prompt copiado: péguelo en ChatGPT, Claude o Gemini' : 'No se pudo copiar el prompt');
+    });
+  });
 
   function closeModal(){ back.classList.remove('on'); pending = null; editing = null; }
   $('#dd-cancel').addEventListener('click', closeModal);
